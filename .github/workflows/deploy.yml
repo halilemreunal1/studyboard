@@ -1,0 +1,153 @@
+name: Deploy StudyBoard (GHCR + Terraform + SWA)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+  packages: write
+
+concurrency:
+  group: studyboard-deploy-main
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-north-1
+  AWS_OIDC_ROLE_ARN: arn:aws:iam::258506449836:role/studyboard-github-actions-role
+  AZURE_CLIENT_ID: 898959e1-74d2-4469-87b2-9f3f744f1e86
+  AZURE_TENANT_ID: e7fb28a4-3cf4-4aeb-9a17-3866c2d93995
+  AZURE_SUBSCRIPTION_ID: d9d78034-fe37-4257-9d4b-6349c2b21dbc
+  GA4_MEASUREMENT_ID: G-6CL783VPE6
+  BACKEND_IMAGE_REPO: ghcr.io/halilemreunal1/studyboard-backend
+
+jobs:
+  build-and-push-backend:
+    name: Build & Push Backend Image (ghcr.io)
+    runs-on: ubuntu-latest
+    outputs:
+      image_uri: ${{ steps.meta.outputs.image_uri }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Docker image
+        id: meta
+        run: |
+          IMAGE_SHA="${{ env.BACKEND_IMAGE_REPO }}:${{ github.sha }}"
+          IMAGE_LATEST="${{ env.BACKEND_IMAGE_REPO }}:latest"
+          docker build -t "$IMAGE_SHA" -t "$IMAGE_LATEST" ./backend
+          docker push "$IMAGE_SHA"
+          docker push "$IMAGE_LATEST"
+          echo "image_uri=$IMAGE_SHA" >> "$GITHUB_OUTPUT"
+
+  deploy-infra-and-frontend:
+    name: Terraform Apply (AWS & Azure) + Deploy Frontend
+    runs-on: ubuntu-latest
+    needs: build-and-push-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure Azure credentials via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Terraform Apply (AWS)
+        working-directory: infra/aws
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -input=false
+
+      - name: Export AWS outputs for Azure Key Vault
+        id: aws_out
+        working-directory: infra/aws
+        run: |
+          S3_BUCKET=$(terraform output -raw s3_bucket_name)
+          DDB_TABLE=$(terraform output -raw dynamodb_table_name)
+          AWS_AK=$(terraform output -raw backend_aws_access_key_id)
+          AWS_SK=$(terraform output -raw backend_aws_secret_access_key)
+          echo "::add-mask::$AWS_AK"
+          echo "::add-mask::$AWS_SK"
+          echo "TF_VAR_s3_bucket_name=$S3_BUCKET" >> "$GITHUB_ENV"
+          echo "TF_VAR_dynamodb_table_name=$DDB_TABLE" >> "$GITHUB_ENV"
+          echo "TF_VAR_aws_access_key_id=$AWS_AK" >> "$GITHUB_ENV"
+          echo "TF_VAR_aws_secret_access_key=$AWS_SK" >> "$GITHUB_ENV"
+          echo "TF_VAR_backend_image=${{ needs.build-and-push-backend.outputs.image_uri }}" >> "$GITHUB_ENV"
+
+      - name: Terraform Apply (Azure)
+        working-directory: infra/azure
+        env:
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ env.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ env.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -input=false
+
+      - name: Export Azure outputs for Frontend Build
+        working-directory: infra/azure
+        run: |
+          BACKEND_URL=$(terraform output -raw backend_url)
+          FRONTEND_URL=$(terraform output -raw frontend_url)
+          ENTRA_CLIENT_ID=$(terraform output -raw entra_client_id)
+          SWA_TOKEN=$(terraform output -raw static_web_app_api_key)
+          echo "::add-mask::$SWA_TOKEN"
+          echo "VITE_API_BASE_URL=$BACKEND_URL" >> "$GITHUB_ENV"
+          echo "VITE_ENTRA_CLIENT_ID=$ENTRA_CLIENT_ID" >> "$GITHUB_ENV"
+          echo "VITE_ENTRA_TENANT_ID=common" >> "$GITHUB_ENV"
+          echo "VITE_GA4_MEASUREMENT_ID=${{ env.GA4_MEASUREMENT_ID }}" >> "$GITHUB_ENV"
+          echo "SWA_DEPLOY_TOKEN=$SWA_TOKEN" >> "$GITHUB_ENV"
+          echo "LIVE_FRONTEND_URL=$FRONTEND_URL" >> "$GITHUB_ENV"
+          echo "LIVE_BACKEND_URL=$BACKEND_URL" >> "$GITHUB_ENV"
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy Frontend to Azure Static Web Apps
+        run: |
+          npx --yes @azure/static-web-apps-cli deploy ./frontend/dist \
+            --deployment-token "$SWA_DEPLOY_TOKEN" \
+            --env production
+
+      - name: Deployment Summary
+        run: |
+          {
+            echo "## StudyBoard Live Deployment"
+            echo "- **Frontend (Azure Static Web Apps):** $LIVE_FRONTEND_URL"
+            echo "- **Backend API (Azure Container Apps):** $LIVE_BACKEND_URL/health"
+            echo "- **Backend Image:** \`${{ needs.build-and-push-backend.outputs.image_uri }}\`"
+            echo "- **GA4 Measurement ID:** \`${{ env.GA4_MEASUREMENT_ID }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

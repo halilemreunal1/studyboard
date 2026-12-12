@@ -1,0 +1,100 @@
+name: PR Check (Lint, Test & Terraform Plan)
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-north-1
+  AWS_OIDC_ROLE_ARN: arn:aws:iam::258506449836:role/studyboard-github-actions-role
+  AZURE_CLIENT_ID: 898959e1-74d2-4469-87b2-9f3f744f1e86
+  AZURE_TENANT_ID: e7fb28a4-3cf4-4aeb-9a17-3866c2d93995
+  AZURE_SUBSCRIPTION_ID: d9d78034-fe37-4257-9d4b-6349c2b21dbc
+
+jobs:
+  app-checks:
+    name: App Lint, Tests & Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: pip install -r backend/requirements-dev.txt
+
+      - name: Ruff lint (backend & lambda)
+        run: ruff check backend/app backend/tests lambda
+
+      - name: Run backend unit tests
+        run: PYTHONPATH=backend pytest backend/tests -v
+
+      - name: Run lambda unit tests
+        run: PYTHONPATH=lambda pytest lambda/tests -v
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install and build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+  terraform-plan:
+    name: Terraform fmt, validate & plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure Azure credentials via OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Terraform Init, Validate & Plan (AWS)
+        working-directory: infra/aws
+        run: |
+          terraform init -input=false
+          terraform validate
+          terraform plan -input=false -no-color
+
+      - name: Terraform Init, Validate & Plan (Azure)
+        working-directory: infra/azure
+        env:
+          ARM_USE_OIDC: "true"
+          ARM_CLIENT_ID: ${{ env.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ env.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ env.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          terraform init -input=false
+          terraform validate
+          terraform plan -input=false -no-color
