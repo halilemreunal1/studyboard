@@ -11,9 +11,15 @@ variable "azure_subscription_id" {
 }
 
 variable "location" {
-  description = "Azure region for StudyBoard resources (supports Static Web Apps Free and Container Apps)"
+  description = "Azure region for Resource Group, Key Vault, and Container Apps (Sweden Central, co-located with AWS eu-north-1)"
   type        = string
-  default     = "westeurope"
+  default     = "swedencentral"
+}
+
+variable "swa_location" {
+  description = "Azure region for Static Web Apps Free (globally CDN-distributed)"
+  type        = string
+  default     = "eastus2"
 }
 
 variable "backend_image" {

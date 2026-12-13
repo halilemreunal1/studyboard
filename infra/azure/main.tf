@@ -23,7 +23,7 @@ resource "azurerm_resource_group" "main" {
 resource "azurerm_static_web_app" "frontend" {
   name                = "swa-${var.project_name}"
   resource_group_name = azurerm_resource_group.main.name
-  location            = azurerm_resource_group.main.location
+  location            = var.swa_location
   sku_tier            = "Free"
   sku_size            = "Free"
 
