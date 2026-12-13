@@ -1,5 +1,7 @@
 # StudyBoard — Coklu Bulut Ders Calisma Planlayici (Azure + AWS)
 
+**Demo Video:** https://youtu.be/PLKHS9r3W_U
+
 Kullanicilarin Microsoft Entra ID ile giris yapip ders gorevi olusturabildigi, Private S3 uzerine ders notu/PDF yukleyebildigi ve AWS Lambda tarafindan otomatik islenerek gorev durumunun `Bekliyor` -> `Hazir` olarak guncellendigi sunucusuz, ~0 USD hedefli coklu bulut web uygulamasi.
 
 ---
