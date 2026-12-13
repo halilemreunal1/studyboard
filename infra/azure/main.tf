@@ -40,8 +40,8 @@ resource "azuread_application" "studyboard" {
 
   single_page_application {
     redirect_uris = [
-      "http://localhost:5173",
-      "https://${azurerm_static_web_app.frontend.default_host_name}"
+      "http://localhost:5173/",
+      "https://${azurerm_static_web_app.frontend.default_host_name}/"
     ]
   }
 

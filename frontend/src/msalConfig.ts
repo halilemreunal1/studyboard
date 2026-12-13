@@ -5,8 +5,8 @@ export const msalConfig: Configuration = {
   auth: {
     clientId: appConfig.entraClientId || "00000000-0000-0000-0000-000000000000",
     authority: `https://login.microsoftonline.com/${appConfig.entraTenantId}`,
-    redirectUri: window.location.origin,
-    postLogoutRedirectUri: window.location.origin,
+    redirectUri: `${window.location.origin}/`,
+    postLogoutRedirectUri: `${window.location.origin}/`,
   },
   cache: {
     cacheLocation: "sessionStorage",
