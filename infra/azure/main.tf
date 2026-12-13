@@ -6,8 +6,6 @@ resource "random_string" "kv_suffix" {
   upper   = false
 }
 
-resource "random_uuid" "api_scope" {}
-
 # --- Resource Group ---
 resource "azurerm_resource_group" "main" {
   name     = "rg-${var.project_name}"
@@ -47,17 +45,10 @@ resource "azuread_application" "studyboard" {
 
   api {
     requested_access_token_version = 2
+  }
 
-    oauth2_permission_scope {
-      admin_consent_description  = "Allow StudyBoard web app to call StudyBoard API on behalf of the signed-in user"
-      admin_consent_display_name = "Access StudyBoard API"
-      enabled                    = true
-      id                         = random_uuid.api_scope.result
-      type                       = "User"
-      user_consent_description   = "Allow StudyBoard web app to manage your study items and notes"
-      user_consent_display_name  = "Access StudyBoard API"
-      value                      = "access_as_user"
-    }
+  lifecycle {
+    ignore_changes = [identifier_uris]
   }
 }
 

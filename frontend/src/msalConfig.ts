@@ -20,7 +20,5 @@ export const msalConfig: Configuration = {
 };
 
 export const loginRequest = {
-  scopes: appConfig.entraClientId
-    ? [`api://${appConfig.entraClientId}/access_as_user`, "openid", "profile", "email"]
-    : ["openid", "profile", "email"],
+  scopes: ["openid", "profile", "email"],
 };

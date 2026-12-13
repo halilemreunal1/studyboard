@@ -46,11 +46,11 @@ export default function App() {
         ...loginRequest,
         account: activeAccount,
       });
-      return result.accessToken || result.idToken;
+      return result.idToken;
     } catch (err) {
       if (err instanceof InteractionRequiredAuthError) {
         const result = await instance.acquireTokenPopup(loginRequest);
-        return result.accessToken || result.idToken;
+        return result.idToken;
       }
       throw err;
     }
