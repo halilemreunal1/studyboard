@@ -19,7 +19,7 @@ variable "location" {
 variable "backend_image" {
   description = "Container image URL on ghcr.io for the FastAPI backend"
   type        = string
-  default     = "ghcr.io/halilemreunal1/studyboard-backend:latest"
+  default     = "ghcr.io/halilemreunal1/studyboard/backend:latest"
 }
 
 variable "aws_region" {

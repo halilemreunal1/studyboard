@@ -74,7 +74,7 @@ Terraform ve GitHub Actions'in statik bulut sifresi olmadan (OIDC) ve uzak state
   1. `ruff check`, `pytest` (backend + lambda), `tsc --noEmit && vite build`.
   2. `terraform fmt -check`, `terraform validate`, `terraform plan` (`infra/aws` ve `infra/azure`).
 - **Main Merge (`deploy.yml`):**
-  1. `backend/Dockerfile` imajini `ghcr.io/halilemreunal1/studyboard-backend:<sha>` olarak build & push eder.
+  1. `backend/Dockerfile` imajini `ghcr.io/halilemreunal1/studyboard/backend:<sha>` olarak build & push eder.
   2. `infra/aws` icin `terraform apply` calistirir.
   3. AWS ciktilarini maskeleyerek `infra/azure` icin `terraform apply` calistirir (AWS anahtarlari Azure Key Vault'a yazilir).
   4. Azure ciktilariyla (`backend_url`, `entra_client_id`, `GA4`) frontend'i derleyip Azure Static Web Apps'e deploy eder.
