@@ -24,8 +24,8 @@ flowchart LR
 
 | Bilesen | Bulut / Servis | Neden Bu Tercih? |
 |---|---|---|
-| Frontend (React + Vite) | **Azure Static Web Apps (Free)** | Global CDN, otomatik HTTPS ve ucretsiz katman. |
-| Backend API (Python FastAPI) | **Azure Container Apps (Consumption, `min_replicas = 0`)** | Bosta sifira olceklenir (~0 USD), dogrudan `ghcr.io` imaji calistirir. |
+| Frontend (React + Vite) | **Azure Static Web Apps (Free, `eastus2`)** | Global CDN, otomatik HTTPS ve ucretsiz katman (`westeurope` yeni abonelik kapasite kisiti nedeniyle `eastus2`). |
+| Backend API (Python FastAPI) | **Azure Container Apps (Consumption, `swedencentral`, `min_replicas = 0`)** | Bosta sifira olceklenir (~0 USD), AWS `eu-north-1` (Stockholm) ile ayni sehirde dusuk gecikme, dogrudan `ghcr.io` imaji calistirir. |
 | Kimlik Dogrulama | **Microsoft Entra ID** | Standart OIDC/MSAL SPA akisi ve RS256 JWT dogrulama. |
 | Gizli Bilgi Yonetimi | **Azure Key Vault (RBAC)** | Backend'in en az yetkili AWS anahtarlarini koddan/env'den izole saklar; Container App User-Assigned Managed Identity ile okur. |
 | Dosya Depolama | **AWS S3 (`eu-north-1`, Private)** | Public Access Block + TLS zorunlu + Presigned URL ile dogrudan tarayicidan guvenli yukleme/indirme. |
@@ -95,6 +95,21 @@ Terraform ve GitHub Actions'in statik bulut sifresi olmadan (OIDC) ve uzak state
 | AWS Lambda | Always Free (1M istek / 400k GB-s) | $0.00 |
 | GitHub Container Registry (`ghcr.io`) | Public paket | $0.00 |
 | Google Analytics 4 | Standart | $0.00 |
+
+---
+
+## Izleme, Loglama ve Guvenlik Notlari
+
+- **Giris Loglari:** Azure Portal -> Microsoft Entra ID -> Sign-in logs (7 gun, Free tier).
+- **Backend API Loglari:** Azure Container Apps (`ca-studyboard-api`) -> Log stream / Log Analytics (`law-studyboard`, 30 gun, `0.1 GB/gun` kota).
+- **Dosya Isleme Loglari:** AWS CloudWatch Logs (`/aws/lambda/studyboard-file-processor`, 7 gun) — yalnizca metadata (`user_id`, `item_id`, `size`, `content_type`), dosya icerigi loglanmaz.
+- **Analitik:** Google Analytics 4 (`G-6CL783VPE6`) -> Realtime & Events (`create_study_item`, PII icermez).
+- **Veri Izolasyonu:** S3 tamamen Private (Public Access Block + TLS zorunlu + 5 dk presigned URL); DynamoDB kayitlari kullanici `user_id` (`oid`/`sub`) ile izoledir.
+
+### Gelecek Iyilestirmeler (Uretim Ortami Icin)
+- **Yonetici Erisim Sinirlandirmasi:** SSE-S3 yerine AWS KMS CMK + IAM explicit `Deny` veya tarayici tarafi **Client-Side Encryption** ile bulut yoneticisinin dahi dosya icerigini okuyamamasi.
+- **Uygulama Ici Audit Log & CloudTrail Data Events:** Kim/ne zaman yukledi-sildi kayitlarinin yapilandirilmis JSON audit log olarak tutulmasi.
+- **WAF / Rate Limiting:** Azure Front Door veya API katmaninda istek hizi sinirlandirmasi.
 
 ---
 
