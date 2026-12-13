@@ -132,13 +132,13 @@ export default function App() {
     }
   };
 
-  const handleUpload = async (itemId: string, fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+  const handleUpload = async (itemId: string, selectedFiles: File[]) => {
+    if (selectedFiles.length === 0) return;
     setUploadingId(itemId);
     setError(null);
     try {
       const token = await getAccessToken();
-      for (const file of Array.from(fileList)) {
+      for (const file of selectedFiles) {
         await uploadFileToS3(token, itemId, file);
       }
       await fetchItems();
@@ -391,9 +391,9 @@ export default function App() {
                               accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.docx"
                               disabled={uploadingId === item.item_id}
                               onChange={(e) => {
-                                const selected = e.target.files;
-                                handleUpload(item.item_id, selected);
+                                const selected = Array.from(e.target.files || []);
                                 e.target.value = "";
+                                handleUpload(item.item_id, selected);
                               }}
                             />
                           </label>
