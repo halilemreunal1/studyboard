@@ -36,25 +36,38 @@ class FakeTable:
 
 
 def test_parse_s3_key():
-    assert parse_s3_key("uploads/u1/i1/notes+week+1.pdf") == ("u1", "i1", "notes week 1.pdf")
+    assert parse_s3_key("uploads/u1/i1/f123/notes+week+1.pdf") == (
+        "u1",
+        "i1",
+        "f123",
+        "notes week 1.pdf",
+    )
+    assert parse_s3_key("uploads/u1/i1/notes+week+1.pdf") == (
+        "u1",
+        "i1",
+        None,
+        "notes week 1.pdf",
+    )
     assert parse_s3_key("other/u1/i1/file.pdf") is None
 
 
-def test_process_record_updates_dynamodb():
+def test_process_record_updates_multi_file_entry():
     table = FakeTable()
     record = {
         "s3": {
             "bucket": {"name": "studyboard-notes-bucket"},
-            "object": {"key": "uploads/user-1/item-9/ders_notu.pdf", "size": 20480},
+            "object": {"key": "uploads/user-1/item-9/file-abc/ders_notu.pdf", "size": 20480},
         }
     }
     res = process_record(record, s3_client=FakeS3(), table=table)
     assert res["status"] == "processed"
+    assert res["file_id"] == "file-abc"
     assert res["file_size"] == 20480
     assert res["content_type"] == "application/pdf"
     assert len(table.updates) == 1
     assert table.updates[0]["Key"] == {"user_id": "user-1", "item_id": "item-9"}
-    assert table.updates[0]["ExpressionAttributeValues"][":processed"] == "processed"
+    assert table.updates[0]["ExpressionAttributeNames"]["#fid"] == "file-abc"
+    assert table.updates[0]["ExpressionAttributeValues"][":entry"]["status"] == "processed"
 
 
 def test_process_record_missing_item():
@@ -62,7 +75,7 @@ def test_process_record_missing_item():
     record = {
         "s3": {
             "bucket": {"name": "studyboard-notes-bucket"},
-            "object": {"key": "uploads/user-1/deleted-item/ders_notu.pdf", "size": 100},
+            "object": {"key": "uploads/user-1/deleted-item/file-1/ders_notu.pdf", "size": 100},
         }
     }
     res = process_record(record, s3_client=FakeS3(), table=table)

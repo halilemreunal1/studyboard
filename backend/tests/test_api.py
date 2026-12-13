@@ -44,11 +44,12 @@ class FakeDynamoTable:
         if k not in self.items:
             raise FakeConditionalCheckFailed("not found")
         item = self.items[k]
-        if ":pending" in ExpressionAttributeValues:
-            item["status"] = ExpressionAttributeValues[":pending"]
-            item["file_key"] = ExpressionAttributeValues[":fk"]
-            item["file_name"] = ExpressionAttributeValues[":fn"]
-            item["content_type"] = ExpressionAttributeValues[":ct"]
+        if ":files" in ExpressionAttributeValues:
+            item["files"] = dict(ExpressionAttributeValues[":files"])
+            if ":pending" in ExpressionAttributeValues:
+                item["status"] = ExpressionAttributeValues[":pending"]
+            elif ":s" in ExpressionAttributeValues:
+                item["status"] = ExpressionAttributeValues[":s"]
             item["updated_at"] = ExpressionAttributeValues[":u"]
         else:
             for idx_key, attr_name in ExpressionAttributeNames.items():
@@ -77,7 +78,7 @@ class FakeS3Client:
 
 
 @pytest.fixture
-def client():
+def env():
     fake_table = FakeDynamoTable()
     fake_s3 = FakeS3Client()
     test_settings = Settings(
@@ -97,16 +98,19 @@ def client():
         name="Halil",
         email="halil@example.com",
     )
-    return TestClient(app)
+    return TestClient(app), fake_s3
 
 
-def test_health(client: TestClient):
+def test_health(env):
+    client, _ = env
     res = client.get("/health")
     assert res.status_code == 200
     assert res.json()["status"] == "ok"
 
 
-def test_crud_and_presigned_flow(client: TestClient):
+def test_multi_file_crud_and_cleanup(env):
+    client, fake_s3 = env
+
     create_res = client.post(
         "/api/items",
         json={"title": "Cloud Architecture Notes", "course": "COMP401", "due_date": "2026-12-20"},
@@ -114,37 +118,58 @@ def test_crud_and_presigned_flow(client: TestClient):
     assert create_res.status_code == 201
     created = create_res.json()
     assert created["status"] == "pending"
+    assert created["files"] == []
     item_id = created["item_id"]
 
-    list_res = client.get("/api/items")
-    assert list_res.status_code == 200
-    assert len(list_res.json()) == 1
-
-    up_res = client.post(
+    # Upload 2 files to the same task
+    up1 = client.post(
         f"/api/items/{item_id}/upload-url",
         json={"file_name": "lecture 1.pdf", "content_type": "application/pdf"},
     )
-    assert up_res.status_code == 200
-    up_body = up_res.json()
-    assert up_body["file_key"] == f"uploads/user-123/{item_id}/lecture_1.pdf"
-    assert "put_object" in up_body["upload_url"]
+    assert up1.status_code == 200
+    f1 = up1.json()
+    assert f1["file_key"] == f"uploads/user-123/{item_id}/{f1['file_id']}/lecture_1.pdf"
 
-    dl_res = client.get(f"/api/items/{item_id}/download-url")
+    up2 = client.post(
+        f"/api/items/{item_id}/upload-url",
+        json={"file_name": "summary.txt", "content_type": "text/plain"},
+    )
+    assert up2.status_code == 200
+    f2 = up2.json()
+    assert f2["file_id"] != f1["file_id"]
+
+    # Both files appear on the task
+    items = client.get("/api/items").json()
+    assert len(items) == 1
+    assert len(items[0]["files"]) == 2
+
+    # Download specific file
+    dl_res = client.get(f"/api/items/{item_id}/files/{f1['file_id']}/download-url")
     assert dl_res.status_code == 200
-    assert "get_object" in dl_res.json()["download_url"]
+    assert f1["file_key"] in dl_res.json()["download_url"]
 
+    # Unsupported file type rejected
     bad_type = client.post(
         f"/api/items/{item_id}/upload-url",
         json={"file_name": "malware.exe", "content_type": "application/x-msdownload"},
     )
     assert bad_type.status_code == 400
 
-    patch_res = client.patch(f"/api/items/{item_id}", json={"title": "Updated Notes"})
-    assert patch_res.status_code == 200
-    assert patch_res.json()["title"] == "Updated Notes"
+    # Delete first file individually -> deleted from S3 and removed from task
+    del_f1 = client.delete(f"/api/items/{item_id}/files/{f1['file_id']}")
+    assert del_f1.status_code == 204
+    assert ("studyboard-test-bucket", f1["file_key"]) in fake_s3.deleted
 
-    del_res = client.delete(f"/api/items/{item_id}")
-    assert del_res.status_code == 204
+    # Upload a 3rd file then delete entire task -> both remaining files deleted from S3
+    up3 = client.post(
+        f"/api/items/{item_id}/upload-url",
+        json={"file_name": "slides.pdf", "content_type": "application/pdf"},
+    )
+    f3 = up3.json()
 
-    after_del = client.get("/api/items")
-    assert after_del.json() == []
+    del_task = client.delete(f"/api/items/{item_id}")
+    assert del_task.status_code == 204
+    deleted_keys = {k for _, k in fake_s3.deleted}
+    assert f1["file_key"] in deleted_keys
+    assert f2["file_key"] in deleted_keys
+    assert f3["file_key"] in deleted_keys

@@ -1,5 +1,16 @@
 import { appConfig } from "./config";
 
+export interface StudyFile {
+  file_id: string;
+  file_key: string;
+  file_name: string;
+  content_type?: string | null;
+  file_size?: number | null;
+  status: "pending" | "processed";
+  uploaded_at?: string | null;
+  processed_at?: string | null;
+}
+
 export interface StudyItem {
   user_id: string;
   item_id: string;
@@ -8,10 +19,7 @@ export interface StudyItem {
   due_date?: string | null;
   notes: string;
   status: "pending" | "processed";
-  file_key?: string | null;
-  file_name?: string | null;
-  file_size?: number | null;
-  content_type?: string | null;
+  files: StudyFile[];
   created_at: string;
   updated_at: string;
   processed_at?: string | null;
@@ -76,17 +84,18 @@ export async function uploadFileToS3(
   file: File
 ): Promise<void> {
   const contentType = file.type || "application/pdf";
-  const { upload_url } = await apiFetch<{ upload_url: string; file_key: string; expires_in: number }>(
-    `/api/items/${encodeURIComponent(itemId)}/upload-url`,
-    token,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        file_name: file.name,
-        content_type: contentType,
-      }),
-    }
-  );
+  const { upload_url } = await apiFetch<{
+    file_id: string;
+    upload_url: string;
+    file_key: string;
+    expires_in: number;
+  }>(`/api/items/${encodeURIComponent(itemId)}/upload-url`, token, {
+    method: "POST",
+    body: JSON.stringify({
+      file_name: file.name,
+      content_type: contentType,
+    }),
+  });
 
   const s3Res = await fetch(upload_url, {
     method: "PUT",
@@ -101,12 +110,21 @@ export async function uploadFileToS3(
   }
 }
 
-export async function getDownloadUrl(
+export async function getFileDownloadUrl(
   token: string,
-  itemId: string
+  itemId: string,
+  fileId: string
 ): Promise<{ download_url: string; file_name: string }> {
   return apiFetch<{ download_url: string; file_name: string }>(
-    `/api/items/${encodeURIComponent(itemId)}/download-url`,
+    `/api/items/${encodeURIComponent(itemId)}/files/${encodeURIComponent(fileId)}/download-url`,
     token
+  );
+}
+
+export function deleteFile(token: string, itemId: string, fileId: string): Promise<void> {
+  return apiFetch<void>(
+    `/api/items/${encodeURIComponent(itemId)}/files/${encodeURIComponent(fileId)}`,
+    token,
+    { method: "DELETE" }
   );
 }

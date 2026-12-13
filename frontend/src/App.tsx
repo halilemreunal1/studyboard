@@ -6,8 +6,9 @@ import { trackCreateStudyItem } from "./analytics";
 import {
   StudyItem,
   createItem,
+  deleteFile,
   deleteItem,
-  getDownloadUrl,
+  getFileDownloadUrl,
   listItems,
   uploadFileToS3,
 } from "./api";
@@ -80,7 +81,7 @@ export default function App() {
   }, [isAuthenticated, activeAccount, fetchItems]);
 
   const hasPendingUploadedFile = useMemo(
-    () => items.some((i) => i.status === "pending" && Boolean(i.file_key)),
+    () => items.some((i) => i.files.some((f) => f.status === "pending")),
     [items]
   );
 
@@ -131,13 +132,15 @@ export default function App() {
     }
   };
 
-  const handleUpload = async (itemId: string, file: File | null) => {
-    if (!file) return;
+  const handleUpload = async (itemId: string, fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
     setUploadingId(itemId);
     setError(null);
     try {
       const token = await getAccessToken();
-      await uploadFileToS3(token, itemId, file);
+      for (const file of Array.from(fileList)) {
+        await uploadFileToS3(token, itemId, file);
+      }
       await fetchItems();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Dosya yuklenemedi.");
@@ -146,14 +149,25 @@ export default function App() {
     }
   };
 
-  const handleDownload = async (itemId: string) => {
+  const handleDownloadFile = async (itemId: string, fileId: string) => {
     setError(null);
     try {
       const token = await getAccessToken();
-      const { download_url } = await getDownloadUrl(token, itemId);
+      const { download_url } = await getFileDownloadUrl(token, itemId, fileId);
       window.open(download_url, "_blank", "noopener,noreferrer");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Indirme baglantisi alinamadi.");
+    }
+  };
+
+  const handleDeleteFile = async (itemId: string, fileId: string) => {
+    setError(null);
+    try {
+      const token = await getAccessToken();
+      await deleteFile(token, itemId, fileId);
+      await fetchItems();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Dosya silinemedi.");
     }
   };
 
@@ -320,49 +334,75 @@ export default function App() {
                         </span>
                       </div>
 
+                      <div className="files-section">
+                        {item.files.length === 0 ? (
+                          <span className="muted">Henuz dosya yuklenmedi</span>
+                        ) : (
+                          <ul className="file-list">
+                            {item.files.map((f) => {
+                              const fileReady = f.status === "processed";
+                              return (
+                                <li key={f.file_id} className="file-row">
+                                  <div className="file-info">
+                                    <strong>{f.file_name}</strong>
+                                    <span>
+                                      {formatBytes(f.file_size)} &middot; {f.content_type || "dosya"}
+                                    </span>
+                                  </div>
+                                  <div className="file-row-actions">
+                                    <span
+                                      className={`badge badge-sm ${
+                                        fileReady ? "badge-ready" : "badge-pending"
+                                      }`}
+                                    >
+                                      {fileReady ? "Hazir" : "Bekliyor"}
+                                    </span>
+                                    <button
+                                      className="btn btn-secondary btn-sm"
+                                      onClick={() => handleDownloadFile(item.item_id, f.file_id)}
+                                    >
+                                      Indir
+                                    </button>
+                                    <button
+                                      className="btn btn-danger btn-sm"
+                                      onClick={() => handleDeleteFile(item.item_id, f.file_id)}
+                                    >
+                                      Dosyayi Sil
+                                    </button>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+
                       <div className="item-footer">
-                        <div className="file-info">
-                          {item.file_name ? (
-                            <>
-                              <strong>{item.file_name}</strong>
-                              <span>
-                                {formatBytes(item.file_size)} &middot; {item.content_type || "dosya"}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="muted">Henuz dosya yuklenmedi</span>
-                          )}
-                        </div>
+                        <span className="muted">
+                          {item.files.length} dosya bagli (gorev silinirse tumu S3&apos;ten silinir)
+                        </span>
 
                         <div className="item-actions">
                           <label className="btn btn-secondary file-btn">
-                            {uploadingId === item.item_id ? "Yukleniyor..." : "Dosya Yukle"}
+                            {uploadingId === item.item_id ? "Yukleniyor..." : "Dosya Ekle"}
                             <input
                               type="file"
+                              multiple
                               accept=".pdf,.txt,.md,.png,.jpg,.jpeg,.docx"
                               disabled={uploadingId === item.item_id}
                               onChange={(e) => {
-                                const file = e.target.files?.[0] || null;
+                                const selected = e.target.files;
+                                handleUpload(item.item_id, selected);
                                 e.target.value = "";
-                                handleUpload(item.item_id, file);
                               }}
                             />
                           </label>
-
-                          {item.file_key && (
-                            <button
-                              className="btn btn-secondary"
-                              onClick={() => handleDownload(item.item_id)}
-                            >
-                              Indir
-                            </button>
-                          )}
 
                           <button
                             className="btn btn-danger"
                             onClick={() => handleDelete(item.item_id)}
                           >
-                            Sil
+                            Gorevi Sil
                           </button>
                         </div>
                       </div>

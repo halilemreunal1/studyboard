@@ -11,6 +11,17 @@ ALLOWED_CONTENT_TYPES = {
 }
 
 
+class StudyFile(BaseModel):
+    file_id: str
+    file_key: str
+    file_name: str
+    content_type: str | None = None
+    file_size: int | None = None
+    status: Literal["pending", "processed"] = "pending"
+    uploaded_at: str | None = None
+    processed_at: str | None = None
+
+
 class StudyItemCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=160)
     course: str = Field(..., min_length=1, max_length=80)
@@ -33,6 +44,7 @@ class StudyItemResponse(BaseModel):
     due_date: str | None = None
     notes: str = ""
     status: Literal["pending", "processed"] = "pending"
+    files: list[StudyFile] = Field(default_factory=list)
     file_key: str | None = None
     file_name: str | None = None
     file_size: int | None = None
@@ -48,6 +60,7 @@ class UploadUrlRequest(BaseModel):
 
 
 class UploadUrlResponse(BaseModel):
+    file_id: str
     upload_url: str
     file_key: str
     expires_in: int
