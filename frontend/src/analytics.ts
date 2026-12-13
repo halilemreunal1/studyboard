@@ -17,8 +17,10 @@ export function initAnalytics(): void {
   initialized = true;
 
   window.dataLayer = window.dataLayer || [];
-  window.gtag = function gtag(...args: unknown[]) {
-    window.dataLayer.push(args);
+  // GA4 gtag.js requires pushing the native `arguments` object, not an Array
+  window.gtag = function gtag() {
+    // eslint-disable-next-line prefer-rest-params
+    window.dataLayer.push(arguments);
   };
 
   const script = document.createElement("script");
@@ -27,7 +29,9 @@ export function initAnalytics(): void {
   document.head.appendChild(script);
 
   window.gtag("js", new Date());
-  window.gtag("config", measurementId);
+  window.gtag("config", measurementId, {
+    send_page_view: true,
+  });
 }
 
 export function trackCreateStudyItem(course: string, hasDueDate: boolean): void {
